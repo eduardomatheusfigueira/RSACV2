@@ -30,6 +30,7 @@ from app.infrastructure.persistence.models import (
     AISettingsModel,
     FeedbackModel,
     PaperModel,
+    PasswordResetTokenModel,
     ProcessingRecordModel,
     ProjectModel,
     SourceCredentialModel,
@@ -126,6 +127,10 @@ def executar_eliminacao_completa_usuario(db: Session, user_id: str) -> None:
     db.query(FeedbackModel).filter(FeedbackModel.user_id == user_id).delete(
         synchronize_session=False
     )
+    # Links de redefinição de senha ainda guardados (hash, IP de quem pediu).
+    db.query(PasswordResetTokenModel).filter(
+        PasswordResetTokenModel.user_id == user_id
+    ).delete(synchronize_session=False)
 
     # 4. Revogar sessões
     revoke_all_sessions(db, user_id)

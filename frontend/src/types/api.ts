@@ -676,8 +676,17 @@ export interface AuthStatus {
   local_token_accepted: boolean
   /** Há credencial de aplicativo Google configurada neste servidor. */
   google_login_enabled: boolean
+  /** "Esqueci minha senha" pode mandar o link por e-mail (há SMTP configurado). */
+  password_reset_email_enabled?: boolean
   authenticated: boolean
   user?: AuthUser | null
+}
+
+export interface PasswordResetRequestAck {
+  received: boolean
+  /** Descreve a instalação (há SMTP?), nunca a conta pedida. */
+  email_delivery_enabled: boolean
+  message: string
 }
 
 export interface UserListResponse {

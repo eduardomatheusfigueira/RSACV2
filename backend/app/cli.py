@@ -27,7 +27,7 @@ from app.security.passwords import (
     generate_password,
     hash_password,
 )
-from app.security.sessions import revoke_all_sessions
+from app.security.sessions import limpar_tentativas_falhas, revoke_all_sessions
 
 
 def _imprimir_credencial(username: str, senha: str, role: str) -> None:
@@ -107,6 +107,9 @@ def reset_password(args: argparse.Namespace) -> int:
         # Trocar a senha sem derrubar as sessões abertas deixaria o acesso
         # antigo válido — inútil se a troca foi motivada por suspeita.
         revoke_all_sessions(db, user.id)
+        # A senha nova não serviria por 15 minutos se a conta estivesse
+        # bloqueada pelas tentativas que levaram a pessoa até aqui.
+        limpar_tentativas_falhas(db, user.username)
 
         _imprimir_credencial(user.username, senha, user.role)
         return 0

@@ -76,6 +76,7 @@ LIMITES: dict[str, tuple[int, int]] = {
     "ai": (20, 60),          # chamadas de IA — consomem cota paga
     "jobs": (5, 3600),       # coleta e lote de PDF — caros e demorados
     "auth": (10, 900),       # tentativas de autenticação
+    "recuperacao": (10, 900),  # "Esqueci minha senha" — pedido, conferência e troca
     "geral": (300, 60),
 }
 
@@ -99,6 +100,11 @@ def _familia_da_rota(caminho: str, metodo: str) -> str:
     # administrador de lixo.
     if "/auth/invite/request" in caminho or caminho.startswith("/convite/decidir"):
         return "auth"
+    # "Esqueci minha senha": cota própria, por origem, para não disputar com o
+    # login — quem esgotou as tentativas de senha é justamente quem precisa
+    # deste caminho em seguida.
+    if "/auth/password-reset/" in caminho:
+        return "recuperacao"
     if metodo == "GET" and any(caminho.endswith(s) for s in LEITURAS_DE_ACOMPANHAMENTO):
         return "geral"
     if "/ai/" in caminho or "/screening/ai" in caminho:

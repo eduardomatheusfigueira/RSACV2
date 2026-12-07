@@ -796,6 +796,43 @@ class APIClient {
     return res
   }
 
+  /**
+   * "Esqueci minha senha" — pede o link de redefinição por e-mail.
+   *
+   * A resposta é a mesma exista a conta ou não; `email_delivery_enabled` diz
+   * se a instalação tem envio de e-mail, não se havia conta.
+   */
+  async requestPasswordReset(
+    identifier: string
+  ): Promise<import('@/types/api').PasswordResetRequestAck> {
+    return this.request<import('@/types/api').PasswordResetRequestAck>('/auth/password-reset/request', {
+      method: 'POST',
+      body: JSON.stringify({ identifier }),
+    })
+  }
+
+  /** Confere se o link de redefinição ainda vale (lança erro se não). */
+  async verifyPasswordResetToken(token: string): Promise<{ valid: boolean }> {
+    return this.request<{ valid: boolean }>('/auth/password-reset/verify', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    })
+  }
+
+  /** Define a nova senha. Não abre sessão: a pessoa entra em seguida. */
+  async confirmPasswordReset(
+    token: string,
+    newPassword: string
+  ): Promise<{ status: string; username: string; message: string }> {
+    return this.request<{ status: string; username: string; message: string }>(
+      '/auth/password-reset/confirm',
+      {
+        method: 'POST',
+        body: JSON.stringify({ token, new_password: newPassword }),
+      }
+    )
+  }
+
   async validateInvite(inviteCode: string): Promise<import('@/types/api').ValidateInviteResponse> {
     return this.request<import('@/types/api').ValidateInviteResponse>('/auth/invite/validate', {
       method: 'POST',

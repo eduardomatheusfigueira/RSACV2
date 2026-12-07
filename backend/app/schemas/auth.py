@@ -89,6 +89,9 @@ class AuthStatusResponse(BaseModel):
     # Sem isto a tela teria de adivinhar se mostra o botão do Google — e
     # mostrá-lo numa instalação sem credencial levaria a um 503 no clique.
     google_login_enabled: bool = False
+    # A tela de login decide por isto o que oferece em "Esqueci minha senha":
+    # o link por e-mail, ou a orientação de procurar um administrador.
+    password_reset_email_enabled: bool = False
     authenticated: bool = False
     user: Optional[UserResponse] = None
 
@@ -110,6 +113,34 @@ class UserCreatedResponse(BaseModel):
     generated_password: Optional[str] = Field(
         default=None, description="Devolvida apenas na criação, e nunca mais"
     )
+
+
+class PasswordResetRequest(BaseModel):
+    """Pedido de "Esqueci minha senha": nome de usuário **ou** e-mail."""
+
+    identifier: str = Field(..., min_length=1, max_length=320)
+
+
+class PasswordResetRequestResponse(BaseModel):
+    """
+    Resposta do pedido — idêntica exista a conta ou não.
+
+    `email_delivery_enabled` descreve a **instalação**, não a conta: diz se
+    algum e-mail poderia ter saído, para a tela orientar quem está sem SMTP.
+    """
+
+    received: bool = True
+    email_delivery_enabled: bool
+    message: str
+
+
+class PasswordResetTokenCheck(BaseModel):
+    token: str = Field(..., min_length=8, max_length=200)
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=8, max_length=200)
+    new_password: str = Field(..., min_length=1, max_length=256)
 
 
 class PasswordChangeRequest(BaseModel):

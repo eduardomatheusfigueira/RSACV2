@@ -43,6 +43,10 @@ from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
     PasswordChangeRequest,
+    PasswordResetConfirmRequest,
+    PasswordResetRequest,
+    PasswordResetRequestResponse,
+    PasswordResetTokenCheck,
     UserAdminResetPasswordRequest,
     UserAdminUpdateRequest,
     UserCreatedResponse,
@@ -77,6 +81,7 @@ from app.security.passwords import (
 from app.security.sessions import (
     SESSION_COOKIE,
     create_session,
+    limpar_tentativas_falhas,
     login_bloqueado,
     register_login_attempt,
     revoke_all_sessions,
@@ -84,6 +89,7 @@ from app.security.sessions import (
 )
 from app.services import ropa_service
 from app.services import convite_admin
+from app.services import recuperacao_de_senha
 from app.services.retencao import aplicar_retencao_se_devido
 
 logger = logging.getLogger(__name__)
@@ -170,6 +176,7 @@ def auth_status(
         has_accounts=total_contas > 0,
         local_token_accepted=(not settings.is_server_profile) and bool(read_local_token()),
         google_login_enabled=google_oauth.esta_configurado(),
+        password_reset_email_enabled=recuperacao_de_senha.envio_disponivel(),
         authenticated=usuario is not None,
         user=_serializar(usuario) if usuario else None,
     )
@@ -233,6 +240,100 @@ def login(
     )
     logger.info("[Auth] Login bem-sucedido: %s (%s)", user.username, user.role)
     return _emitir_sessao(db, user, request, response)
+
+
+# ── Esqueci minha senha ───────────────────────────────────────────────
+#
+# Três rotas públicas, pela mesma razão do pedido de convite: quem as usa não
+# consegue entrar. O que as protege está em `services/recuperacao_de_senha.py`
+# (token de uso único, curto, com hash no banco; teto por conta) e no limite da
+# família `recuperacao` por origem, no middleware.
+
+_LINK_INVALIDO = (
+    "Este link de redefinição não é válido: ele venceu, já foi usado ou foi "
+    "substituído por um pedido mais recente. Peça um novo em “Esqueci minha senha”."
+)
+
+
+@public_auth_router.post(
+    "/password-reset/request",
+    response_model=PasswordResetRequestResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Pede o link de redefinição de senha (rota pública da tela de login)",
+)
+def pedir_redefinicao_de_senha(
+    payload: PasswordResetRequest,
+    request: Request,
+    tarefas: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """
+    Envia, se houver para quem, o link de redefinição por e-mail.
+
+    A resposta é a mesma exista a conta ou não: dizer "não encontramos esse
+    usuário" faria deste formulário o jeito mais barato de listar as contas.
+    """
+    client_host = request.client.host if request.client else ""
+    emitidos = recuperacao_de_senha.solicitar(db, payload.identifier, client_host)
+    if emitidos:
+        tarefas.add_task(recuperacao_de_senha.enviar_links, emitidos)
+
+    habilitado = recuperacao_de_senha.envio_disponivel()
+    return PasswordResetRequestResponse(
+        received=True,
+        email_delivery_enabled=habilitado,
+        message=(
+            recuperacao_de_senha.MENSAGEM_DO_PEDIDO
+            if habilitado
+            else recuperacao_de_senha.MENSAGEM_SEM_EMAIL
+        ),
+    )
+
+
+@public_auth_router.post(
+    "/password-reset/verify",
+    summary="Confere se um link de redefinição ainda vale",
+)
+def conferir_link_de_redefinicao(
+    payload: PasswordResetTokenCheck,
+    db: Session = Depends(get_db),
+):
+    """
+    Deixa a tela avisar de saída que o link venceu, antes de a pessoa digitar
+    a senha nova duas vezes. Não devolve nada sobre a conta.
+    """
+    try:
+        recuperacao_de_senha.verificar(db, payload.token)
+    except recuperacao_de_senha.TokenDeRedefinicaoInvalido:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_LINK_INVALIDO)
+    return {"valid": True}
+
+
+@public_auth_router.post(
+    "/password-reset/confirm",
+    summary="Define a nova senha com o link de redefinição",
+)
+def confirmar_redefinicao_de_senha(
+    payload: PasswordResetConfirmRequest,
+    db: Session = Depends(get_db),
+):
+    """
+    Troca a senha, encerra todas as sessões da conta e limpa o bloqueio por
+    tentativas. Não abre sessão: a pessoa entra em seguida com a senha nova,
+    o que confirma de imediato que ela funciona.
+    """
+    try:
+        user = recuperacao_de_senha.redefinir(db, payload.token, payload.new_password)
+    except recuperacao_de_senha.TokenDeRedefinicaoInvalido:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_LINK_INVALIDO)
+    except PasswordPolicyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return {
+        "status": "ok",
+        "username": user.username,
+        "message": "Senha redefinida. Entre com a senha nova.",
+    }
 
 
 # ── Entrada com Google (doc 40 §40.4) ─────────────────────────────────
@@ -1135,6 +1236,9 @@ def redefinir_senha_usuario_admin(
 
     db.commit()
     revoke_all_sessions(db, user.id)
+    # Quem pede ao administrador que redefina a senha costuma estar bloqueado
+    # por tentativas; sem isto a senha nova só funcionaria 15 minutos depois.
+    limpar_tentativas_falhas(db, user.username)
     logger.info(
         "[Auth] Senha do usuário '%s' redefinida pelo administrador '%s'.",
         user.username,

@@ -21,7 +21,7 @@ from app.main import create_app
 # A lista **completa** de rotas que respondem sem sessão (§29.3.1).
 #
 # Acrescentar algo aqui é uma decisão de segurança e deve ser justificada no
-# mesmo commit. Hoje são nove caminhos, nenhum deles lendo dado de negócio:
+# mesmo commit. Hoje são doze caminhos, nenhum deles lendo dado de negócio:
 #   /health          — o lançador precisa saber se o processo subiu
 #   /auth/status     — o cliente precisa saber se mostra login ou a aplicação
 #   /auth/login      — porta de entrada
@@ -40,6 +40,13 @@ from app.main import create_app
 #                      mesma para pedido novo e repetido) e o fato de o registro
 #                      criado não conceder nada — só entra numa fila que o owner
 #                      avalia.
+#   /auth/password-reset/{request,verify,confirm} — "Esqueci minha senha".
+#                      Públicas pela mesma razão do pedido de convite: quem as
+#                      usa não consegue entrar. O pedido responde igual exista
+#                      a conta ou não; o token é de uso único, curto e guardado
+#                      como hash; há teto de pedidos por conta e a família
+#                      `recuperacao` do limitador por origem. Verificado em
+#                      `tests/test_security/test_recuperacao_de_senha.py`.
 #
 # Fora da API, e por isso fora desta enumeração (que lê o OpenAPI), há duas
 # rotas HTML públicas, registradas no próprio `app`:
@@ -61,6 +68,9 @@ ROTAS_PUBLICAS = {
     "/api/v1/auth/register-with-invite",
     "/api/v1/auth/google/start",
     "/api/v1/auth/google/callback",
+    "/api/v1/auth/password-reset/request",
+    "/api/v1/auth/password-reset/verify",
+    "/api/v1/auth/password-reset/confirm",
 }
 
 # Corpos mínimos para as rotas que validam o schema antes de olhar a sessão.
@@ -196,6 +206,17 @@ async def test_rotas_publicas_respondem_sem_sessao(anon_client, caminho):
             },
         )
         assert res.status_code in (400, 404)
+    elif caminho == "/api/v1/auth/password-reset/request":
+        res = await anon_client.post(caminho, json={"identifier": "ninguem"})
+        assert res.status_code == 202
+    elif caminho == "/api/v1/auth/password-reset/verify":
+        res = await anon_client.post(caminho, json={"token": "x" * 43})
+        assert res.status_code == 400
+    elif caminho == "/api/v1/auth/password-reset/confirm":
+        res = await anon_client.post(
+            caminho, json={"token": "x" * 43, "new_password": "SenhaForte123!"}
+        )
+        assert res.status_code == 400
     else:
         res = await anon_client.get(caminho)
         assert res.status_code == 200

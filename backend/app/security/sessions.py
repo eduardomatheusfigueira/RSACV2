@@ -180,6 +180,27 @@ def register_login_attempt(
     db.commit()
 
 
+def limpar_tentativas_falhas(db: Session, username: str) -> int:
+    """
+    Zera o bloqueio por força bruta da conta.
+
+    Chamado quando a senha é redefinida — pelo link de recuperação, pelo
+    administrador ou pelo terminal. Quem esqueceu a senha quase sempre chega
+    aqui depois de esgotar as tentativas; sem isto, a senha nova só valeria
+    quinze minutos depois, e a pessoa concluiria que a redefinição falhou.
+    """
+    total = (
+        db.query(LoginAttemptModel)
+        .filter(
+            LoginAttemptModel.username == username,
+            LoginAttemptModel.successful == False,  # noqa: E712
+        )
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return total
+
+
 def failed_attempts_recentes(db: Session, username: str) -> int:
     """Falhas da conta dentro da janela corrente."""
     limite = _utcnow() - timedelta(minutes=LOGIN_WINDOW_MINUTES)

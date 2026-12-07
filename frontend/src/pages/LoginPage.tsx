@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   Award,
@@ -29,11 +29,13 @@ import { Button, FormGroup, Input } from '@/components/ui'
 import { RsacLockup } from '@/components/brand/RsacLockup'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { api } from '@/api/client'
+import { PedidoDeRedefinicao, RedefinicaoComLink } from './RecuperacaoDeSenha'
 import './LoginPage.css'
 
 export function LoginPage(): JSX.Element {
   const { login, registerWithInvite, error, submitting, status, setError } = useAuthStore()
   const location = useLocation()
+  const navigate = useNavigate()
 
   const [activeTab, setActiveTab] = useState<'login' | 'invite' | 'request'>('login')
 
@@ -41,6 +43,13 @@ export function LoginPage(): JSX.Element {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const usuarioRef = useRef<HTMLInputElement>(null)
+
+  // "Esqueci minha senha": o pedido do link mora dentro do cartão; a troca em
+  // si chega pelo link do e-mail, `#/redefinir-senha/TOKEN`.
+  const [recuperando, setRecuperando] = useState(false)
+  const [aviso, setAviso] = useState<string | null>(null)
+  const tokenDeRedefinicao =
+    location.pathname.match(/^\/redefinir-senha\/([A-Za-z0-9_-]{20,200})$/)?.[1] ?? null
 
   // Estado do fluxo de Convite
   const [inviteStep, setInviteStep] = useState<'validate' | 'form'>('validate')
@@ -261,6 +270,19 @@ export function LoginPage(): JSX.Element {
 
   const semContas = status?.has_accounts === false
 
+  const abrirRecuperacao = () => {
+    setError(null)
+    setAviso(null)
+    setRecuperando(true)
+  }
+
+  const voltarAoAcesso = () => {
+    setRecuperando(false)
+    setActiveTab('login')
+    setError(null)
+    if (tokenDeRedefinicao) navigate('/', { replace: true })
+  }
+
   return (
     <div className="login-page">
       <div className={`login-card ${activeTab === 'invite' && inviteStep === 'form' ? 'login-card--wide' : ''}`}>
@@ -286,6 +308,37 @@ export function LoginPage(): JSX.Element {
               </p>
             </div>
           </div>
+        ) : tokenDeRedefinicao ? (
+          <>
+            <h2 className="login-section-title">Criar nova senha</h2>
+            <RedefinicaoComLink
+              token={tokenDeRedefinicao}
+              onConcluir={(nome) => {
+                // Sai do endereço com o token: ele já foi consumido, e deixá-lo
+                // na barra só o levaria para o histórico do navegador.
+                navigate('/', { replace: true })
+                setRecuperando(false)
+                setActiveTab('login')
+                setUsername(nome)
+                setPassword('')
+                setAviso('Senha redefinida. Entre com a senha nova.')
+              }}
+              onPedirOutro={() => {
+                navigate('/', { replace: true })
+                abrirRecuperacao()
+              }}
+            />
+          </>
+        ) : recuperando ? (
+          <>
+            <h2 className="login-section-title">Esqueci minha senha</h2>
+            <PedidoDeRedefinicao
+              emailHabilitado={Boolean(status?.password_reset_email_enabled)}
+              perfil={status?.deployment_profile}
+              usuarioInicial={username.trim()}
+              onVoltar={voltarAoAcesso}
+            />
+          </>
         ) : (
           <>
             {/* Seletor de Modo: Login vs Convite */}
@@ -298,6 +351,7 @@ export function LoginPage(): JSX.Element {
                 onClick={() => {
                   setActiveTab('login')
                   setError(null)
+                  setAviso(null)
                 }}
               >
                 <LogIn size={15} />
@@ -341,6 +395,13 @@ export function LoginPage(): JSX.Element {
               </div>
             )}
 
+            {aviso && activeTab === 'login' && !error && (
+              <div className="login-alert login-alert--info" role="status">
+                <CheckCircle2 size={16} />
+                <span>{aviso}</span>
+              </div>
+            )}
+
             {/* ABA 1: LOGIN TRADICIONAL */}
             {activeTab === 'login' && (
               <form className="login-form" onSubmit={handleLoginSubmit}>
@@ -380,6 +441,10 @@ export function LoginPage(): JSX.Element {
                 >
                   {submitting ? 'Entrando…' : 'Entrar'}
                 </Button>
+
+                <button type="button" className="login-link-btn" onClick={abrirRecuperacao}>
+                  Esqueci minha senha
+                </button>
               </form>
             )}
 

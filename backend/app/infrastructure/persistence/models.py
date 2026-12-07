@@ -944,6 +944,32 @@ class LoginAttemptModel(Base):
     attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PasswordResetTokenModel(Base):
+    """
+    Pedido de redefinição de senha ("Esqueci minha senha").
+
+    Mesmo desenho da sessão: o token vai por e-mail uma única vez e o banco
+    guarda só o SHA-256 dele, então um vazamento do banco não entrega links
+    utilizáveis. É de uso único (`used_at`) e de vida curta (`expires_at`); um
+    pedido novo invalida os anteriores ainda abertos da mesma conta.
+    """
+
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (
+        Index("ix_password_reset_tokens_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    client_host: Mapped[str] = mapped_column(String(64), default="")
+
+
 class OAuthStateModel(Base):
     """
     Estado de uma autenticação com Google em curso (doc 40 §40.4.1).
